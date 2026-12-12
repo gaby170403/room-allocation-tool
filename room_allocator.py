@@ -5,7 +5,10 @@ Here I wrote the classes of my project. A Room is one room of the university,
 a Course is one course of the timetable and the RoomAllocator gives every
 course a room.
 """
+import json
+
 import pandas as pd
+import requests
 
 
 class Room(object):
@@ -95,6 +98,7 @@ class RoomAllocator(object):
     def __init__(self, rooms_file, courses_file):
         self.rooms = []
         self.courses = []
+        self.holidays = {}
         self.load_rooms(rooms_file)
         self.load_courses(courses_file)
 
@@ -158,3 +162,45 @@ class RoomAllocator(object):
                          course.start, course.duration, room_name, course.status])
         columns = ["course", "faculty", "students", "day", "start", "duration", "room", "status"]
         return pd.DataFrame(rows, columns=columns)
+
+    def load_holidays(self, country, start, end):
+        """Gets the public holidays of a country from the Nager.Date API.
+        I only keep the holidays of the whole country, not the regional ones.
+        If there is no internet, the tool still works, just without holidays."""
+        self.holidays = {}
+        country = country.upper()
+        first_year = pd.to_datetime(start).year
+        last_year = pd.to_datetime(end).year
+        try:
+            for year in range(first_year, last_year + 1):
+                url = "https://date.nager.at/api/v3/PublicHolidays/" + str(year) + "/" + country
+                answer = requests.get(url, timeout=10)
+                data = json.loads(answer.text)
+                for holiday in data:
+                    if holiday["global"]:
+                        self.holidays[holiday["date"]] = holiday["name"]
+            print("Holidays loaded for", country + ":", len(self.holidays))
+        except Exception:
+            self.holidays = {}
+            print("I could not load the holidays for", country + ".")
+            print("Maybe there is no internet or the country code is wrong.")
+
+    def holiday_warnings(self, start, end):
+        """Goes through every day of the semester and counts the classes of each course.
+        If a class falls on a holiday, the course loses it and I write a warning."""
+        warnings = []
+        days = pd.date_range(start, end)
+        for course in self.courses:
+            classes = 0
+            lost = []
+            for day in days:
+                if day.day_name()[:3] == course.day:
+                    classes = classes + 1
+                    date_text = str(day.date())
+                    if date_text in self.holidays:
+                        short_date = date_text[8:10] + "." + date_text[5:7]
+                        lost.append(self.holidays[date_text] + " " + short_date)
+            if len(lost) > 0:
+                warnings.append(course.name + " loses " + str(len(lost)) + " of " + str(classes) +
+                                " classes: " + ", ".join(lost))
+        return warnings
