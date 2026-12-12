@@ -1,0 +1,6 @@
+pandas
+matplotlib
+requests
+ipywidgets
+notebook
+voila

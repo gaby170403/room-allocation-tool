@@ -1,0 +1,54 @@
+# University Room Allocation Tool
+
+My final project for the course Python for Scientists and Engineers (Py4Sci).
+
+By Gabriela Alfaro
+
+This project is still in progress.
+
+## The problem
+
+At a university it is not easy to give the right room to each class. Sometimes a seminar
+with 20 students is in a lecture hall for 150 people, and a big course is in a room that
+is too small. Sometimes a class is in another faculty's building, so the students have to
+walk across the campus. And sometimes two classes get the same room at the same time.
+
+## How it works
+
+Each faculty has already decided the day, the start time and the length of its courses.
+My program does not change this. It only chooses the room for each course:
+
+- The room must be the right type (lecture, seminar or lab) and have enough seats.
+- The room must be free for the whole course. A course can last 1, 2 or 3 hours.
+- First it looks in the course's own faculty building. If there is no free room there,
+  it looks in the Central building.
+- If more than one room fits, it takes the smallest one. This way the big rooms stay
+  free for the big courses.
+- If no room fits, the course is marked as "unassigned".
+
+The program also gets the public holidays from an online API and shows a warning when a
+course loses classes because of a holiday. At the end I can save the room plan as a CSV file.
+
+## Scope
+
+The program focuses on one job: finding a good room for every course.
+
+- Every course keeps its own day and start time. The program only works with the rooms.
+- Courses start on the hour (08:00, 09:00, ...) and can last 1, 2 or 3 hours.
+- For each room it looks at the room type, the number of seats and the free hours.
+
+## Files
+
+- `data/`: the input files `rooms.csv` and `courses.csv`
+- `room_allocator.py`: the classes `Room`, `Course` and `RoomAllocator`
+- `app.ipynb`: the notebook with the user interface
+- `requirements.txt`: the libraries I use
+
+## How to run it
+
+```
+pip install -r requirements.txt
+jupyter notebook app.ipynb
+```
+
+Later I will add a link to run it online without installing anything.
