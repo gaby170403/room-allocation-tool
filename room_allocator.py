@@ -1,9 +1,11 @@
 """
 Room allocation tool, my final project for Py4Sci.
 
-Here I wrote the classes of my project. A Room is one room of the university
-and a Course is one course of the timetable.
+Here I wrote the classes of my project. A Room is one room of the university,
+a Course is one course of the timetable and the RoomAllocator gives every
+course a room.
 """
+import pandas as pd
 
 
 class Room(object):
@@ -80,3 +82,79 @@ class Course(object):
         """Prints the course in one line, so I can check it fast."""
         print(self.name, "|", self.faculty, "|", self.students, "students |",
               self.day, self.start, "|", self.duration, "h |", self.room_type)
+
+
+def get_students(course):
+    """Small helper for sorted(): it gives back the number of students of a course."""
+    return course.students
+
+
+class RoomAllocator(object):
+    """Reads the rooms and the courses and gives every course the best free room."""
+
+    def __init__(self, rooms_file, courses_file):
+        self.rooms = []
+        self.courses = []
+        self.load_rooms(rooms_file)
+        self.load_courses(courses_file)
+
+    def load_rooms(self, rooms_file):
+        """Reads the rooms CSV file and makes one Room for every row."""
+        table = pd.read_csv(rooms_file)
+        for i in range(len(table)):
+            row = table.iloc[i]
+            room = Room(row["room"], row["building"], int(row["capacity"]), row["room_type"])
+            self.rooms.append(room)
+
+    def load_courses(self, courses_file):
+        """Reads the courses CSV file and makes one Course for every row."""
+        table = pd.read_csv(courses_file)
+        for i in range(len(table)):
+            row = table.iloc[i]
+            course = Course(row["course"], row["faculty"], int(row["students"]), row["room_type"],
+                            row["day"], row["start"], int(row["duration"]))
+            self.courses.append(course)
+
+    def find_room(self, course, building, ratio):
+        """Looks only in one building and gives back the smallest free room that fits.
+        If no room is good, it gives back None."""
+        best_room = None
+        for room in self.rooms:
+            if room.building == building and room.fits(course, ratio) and room.is_free(course):
+                if best_room is None or room.capacity < best_room.capacity:
+                    best_room = room
+        return best_room
+
+    def assign_rooms(self, ratio=1.0):
+        """Gives every course a room. I start with the biggest courses,
+        so they still find a big room."""
+        for room in self.rooms:
+            room.clear_bookings()
+
+        for course in sorted(self.courses, key=get_students, reverse=True):
+            course.room = None
+            course.status = "unassigned"
+
+            room = self.find_room(course, course.faculty, ratio)
+            if room is not None:
+                course.status = "own building"
+            else:
+                room = self.find_room(course, "Central", ratio)
+                if room is not None:
+                    course.status = "to Central"
+
+            if room is not None:
+                room.book(course)
+                course.room = room.name
+
+    def results(self):
+        """Puts the result of every course in a pandas table."""
+        rows = []
+        for course in self.courses:
+            room_name = "-"
+            if course.room is not None:
+                room_name = course.room
+            rows.append([course.name, course.faculty, course.students, course.day,
+                         course.start, course.duration, room_name, course.status])
+        columns = ["course", "faculty", "students", "day", "start", "duration", "room", "status"]
+        return pd.DataFrame(rows, columns=columns)
