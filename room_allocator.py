@@ -7,6 +7,8 @@ course a room.
 """
 import json
 
+import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import requests
 
@@ -99,6 +101,7 @@ class RoomAllocator(object):
         self.rooms = []
         self.courses = []
         self.holidays = {}
+        self.ratio = 1.0
         self.load_rooms(rooms_file)
         self.load_courses(courses_file)
 
@@ -132,6 +135,7 @@ class RoomAllocator(object):
     def assign_rooms(self, ratio=1.0):
         """Gives every course a room. I start with the biggest courses,
         so they still find a big room."""
+        self.ratio = ratio
         for room in self.rooms:
             room.clear_bookings()
 
@@ -153,15 +157,84 @@ class RoomAllocator(object):
 
     def results(self):
         """Puts the result of every course in a pandas table."""
+        building_of = {}
+        for room in self.rooms:
+            building_of[room.name] = room.building
         rows = []
         for course in self.courses:
             room_name = "-"
+            building = "-"
             if course.room is not None:
                 room_name = course.room
+                building = building_of[course.room]
             rows.append([course.name, course.faculty, course.students, course.day,
-                         course.start, course.duration, room_name, course.status])
-        columns = ["course", "faculty", "students", "day", "start", "duration", "room", "status"]
+                         course.start, course.duration, building, room_name, course.status])
+        columns = ["course", "faculty", "students", "day", "start", "duration", "building",
+                   "room", "status"]
         return pd.DataFrame(rows, columns=columns)
+
+    def schedule(self, building, day):
+        """Gives back only the courses of one day that belong to this building:
+        its own courses and the courses that got a room there."""
+        table = self.results()
+        same_day = table["day"] == day
+        same_building = (table["faculty"] == building) | (table["building"] == building)
+        return table[same_day & same_building]
+
+    def summary(self, table):
+        """Counts the courses of a results table and writes one short line about them."""
+        own = len(table[table["status"] == "own building"])
+        central = len(table[table["status"] == "to Central"])
+        unassigned = len(table[table["status"] == "unassigned"])
+        return (str(len(table)) + " courses: " + str(own) + " in their own building, " +
+                str(central) + " moved to Central, " + str(unassigned) + " unassigned")
+
+    def occupancy(self, building, day):
+        """Makes a table with the rooms of one building and the hours of one day.
+        Every cell says how many percent of the usable seats are taken."""
+        students = {}
+        for course in self.courses:
+            students[course.name] = course.students
+        hours = list(range(8, 18))
+        room_names = []
+        rows = []
+        for room in self.rooms:
+            if room.building == building:
+                row = []
+                for hour in hours:
+                    percent = np.nan
+                    if (day, hour) in room.bookings:
+                        course_name = room.bookings[(day, hour)]
+                        percent = 100 * students[course_name] / room.usable_seats(self.ratio)
+                    row.append(percent)
+                room_names.append(room.name)
+                rows.append(row)
+        columns = []
+        for hour in hours:
+            columns.append(str(hour) + ":00")
+        return pd.DataFrame(rows, index=room_names, columns=columns)
+
+    def plot_heatmap(self, building, day):
+        """Draws the occupancy table as a heatmap. Red means the room is almost full,
+        yellow means there are still many free seats and white means nobody is there."""
+        table = self.occupancy(building, day)
+        plt.figure(figsize=(9, 0.6 * len(table) + 1.5))
+        plt.imshow(table, cmap="YlOrRd", vmin=0, vmax=100, aspect="auto")
+        plt.colorbar(label="% of usable seats in use")
+        plt.xticks(range(len(table.columns)), table.columns)
+        plt.yticks(range(len(table.index)), table.index)
+        for i in range(len(table.index)):
+            for j in range(len(table.columns)):
+                value = table.iloc[i, j]
+                if not np.isnan(value):
+                    plt.text(j, i, str(int(value)) + "%", ha="center", va="center")
+        plt.title("Occupancy of " + building + " on " + day)
+        plt.show()
+
+    def export_csv(self, file_name="room_plan.csv"):
+        """Saves the room plan of all courses in a new CSV file."""
+        self.results().to_csv(file_name, index=False)
+        print("Room plan saved in", file_name)
 
     def load_holidays(self, country, start, end):
         """Gets the public holidays of a country from the Nager.Date API.
