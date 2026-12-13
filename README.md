@@ -45,9 +45,18 @@ The program focuses on one job: finding a good room for every course.
 
 ## How to run it
 
+The first time, install the libraries:
+
 ```
 pip install -r requirements.txt
-jupyter notebook app.ipynb
 ```
 
-Later I will add a link to run it online without installing anything.
+Then start the app:
+
+```
+voila app.ipynb
+```
+
+It also runs online on Binder:
+
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/gaby170403/room-allocation-tool/main?urlpath=voila/render/app.ipynb)

@@ -232,7 +232,10 @@ class RoomAllocator(object):
             for j in range(len(table.columns)):
                 value = table.iloc[i, j]
                 if not np.isnan(value):
-                    plt.text(j, i, str(int(value)) + "%", ha="center", va="center")
+                    color = "black"
+                    if value > 60:
+                        color = "white"
+                    plt.text(j, i, str(int(value)) + "%", ha="center", va="center", color=color)
         plt.title("Occupancy of " + building + " on " + day)
         plt.show()
 
