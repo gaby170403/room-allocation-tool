@@ -73,7 +73,7 @@ class Course(object):
         self.day = day
         self.start = start
         self.duration = duration
-        self.room = None
+        self.room = "-"
         self.status = "unassigned"
 
     def hours(self):
@@ -142,25 +142,26 @@ class RoomAllocator(object):
             self.courses.append(course)
 
     def find_room(self, course, building, free_seats):
-        """Looks only in one building and gives back the smallest free room that fits.
-        If no room is good, it gives back None."""
-        best_room = None
+        """Looks only in one building for the smallest free room that fits.
+        It gives back a list with the best room inside, or an empty list if no room is good."""
+        found = []
         for room in self.rooms:
             if room.building == building and room.fits(course, free_seats) and room.is_free(course):
-                if best_room == None or room.capacity < best_room.capacity:
-                    best_room = room
-        return best_room
+                if len(found) == 0 or room.capacity < found[0].capacity:
+                    found = [room]
+        return found
 
     def biggest_first(self):
         """Gives back the courses in a new list, from the biggest to the smallest.
-        Every round I look for the biggest course that is not in the new list yet."""
+        Every round I look for the biggest course that is not in the new list yet.
+        Every course has at least one student, so most can start at 0."""
         order = []
         while len(order) < len(self.courses):
-            biggest = None
+            most = 0
             for course in self.courses:
-                if course not in order:
-                    if biggest == None or course.students > biggest.students:
-                        biggest = course
+                if (course in order) == False and course.students > most:
+                    most = course.students
+                    biggest = course
             order.append(biggest)
         return order
 
@@ -172,20 +173,20 @@ class RoomAllocator(object):
             room.clear_bookings()
 
         for course in self.biggest_first():
-            course.room = None
+            course.room = "-"
             course.status = "unassigned"
 
-            room = self.find_room(course, course.faculty, free_seats)
-            if room != None:
+            found = self.find_room(course, course.faculty, free_seats)
+            if len(found) > 0:
                 course.status = "own building"
             else:
-                room = self.find_room(course, "Central", free_seats)
-                if room != None:
+                found = self.find_room(course, "Central", free_seats)
+                if len(found) > 0:
                     course.status = "to Central"
 
-            if room != None:
-                room.book(course)
-                course.room = room.name
+            if len(found) > 0:
+                found[0].book(course)
+                course.room = found[0].name
 
     def results(self):
         """Reads the courses file again and adds four new columns to the table:
@@ -202,7 +203,7 @@ class RoomAllocator(object):
         seats = []
         statuses = []
         for course in self.courses:
-            if course.room == None:
+            if course.room == "-":
                 buildings.append("-")
                 rooms.append("-")
                 seats.append("-")
@@ -268,7 +269,7 @@ class RoomAllocator(object):
                 row.append(percent)
             students.append(student_row)
             rows.append(row)
-        return room_names, hour_names, students, np.array(rows)
+        return room_names, hour_names, np.array(students), np.array(rows)
 
     def plot_heatmap(self, building, day):
         """Draws the timetable of one building and one day as a heatmap with seaborn,
@@ -277,12 +278,12 @@ class RoomAllocator(object):
         and white means nobody is there. The title also says how many courses got a room."""
         room_names, hour_names, students, percents = self.occupancy(building, day)
         table = self.schedule(building, day)
-        plt.figure(figsize=(8, 5.2))
-        ax = sns.heatmap(percents, vmin=0, vmax=100, linewidths=.5, cmap="YlOrRd")
+        fig, ax = plt.subplots(figsize=(8, 5.2))
+        sns.heatmap(percents, vmin=0, vmax=100, linewidths=.5, cmap="YlOrRd")
         for i in range(len(hour_names)):
             for j in range(len(room_names)):
-                if students[i][j] > 0:
-                    text = str(students[i][j])
+                if students[i, j] > 0:
+                    text = str(students[i, j])
                     color = "black"
                     if percents[i, j] > 60:
                         color = "white"
@@ -299,12 +300,15 @@ class RoomAllocator(object):
     def export_csv(self, file_name="room_plan.csv"):
         """Saves the room plan of all courses in a new CSV file, one line for every course."""
         table = self.results()
+        columns = ["course", "faculty", "students", "room_type", "day", "start", "duration",
+                   "building", "room", "usable_seats", "status"]
         f = open(file_name, "w")
-        f.write("course,faculty,students,room_type,day,start,duration,building,room,usable_seats,status\n")
+        f.write(",".join(columns) + "\n")
         for i in range(len(table)):
+            row = table.iloc[i]
             values = []
-            for value in table.iloc[i]:
-                values.append(str(value))
+            for column in columns:
+                values.append(str(row[column]))
             f.write(",".join(values) + "\n")
         f.close()
         print("The room plan of all courses was saved in", file_name)
@@ -336,7 +340,7 @@ class RoomAllocator(object):
         for example all the holidays on a Monday. On these dates the classes of that day don't happen.
         The dates are text like "2027-04-05", so I can compare them like words."""
         found = []
-        for date in self.holidays:
+        for date in self.holidays.keys():
             if date >= start and date <= end and weekday(date) == day:
                 short_date = date[8:10] + "." + date[5:7]
                 found.append(self.holidays[date] + " " + short_date)
