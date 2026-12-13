@@ -24,17 +24,18 @@ class Room(object):
         self.room_type = room_type
         self.bookings = {}
 
-    def usable_seats(self, ratio):
+    def usable_seats(self, free_seats):
         """Returns how many seats I can really use.
-        With ratio 0.5 only half of the seats count, for example in exam weeks."""
-        return int(self.capacity * ratio)
+        free_seats is how many seats stay free between two students. With 0 every seat counts,
+        with 1 only every second seat (exam week) and with 2 only every third seat."""
+        return self.capacity // (free_seats + 1)
 
-    def fits(self, course, ratio):
+    def fits(self, course, free_seats):
         """Checks if the room is good for the course.
         The room type has to be the same and there have to be enough seats."""
         if self.room_type != course.room_type:
             return False
-        if self.usable_seats(ratio) < course.students:
+        if self.usable_seats(free_seats) < course.students:
             return False
         return True
 
@@ -114,10 +115,12 @@ class RoomAllocator(object):
         self.rooms = []
         self.courses = []
         self.holidays = {}
-        self.ratio = 1.0
+        self.free_seats = 0
         self.courses_file = courses_file
         self.day_names = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday",
                           "Thu": "Thursday", "Fri": "Friday"}
+        self.seat_rules = {0: "normal week", 1: "exam week, 1 free seat between students",
+                           2: "strict exams, 2 free seats between students"}
         self.load_rooms(rooms_file)
         self.load_courses(courses_file)
 
@@ -138,12 +141,12 @@ class RoomAllocator(object):
                             row["day"], row["start"], int(row["duration"]))
             self.courses.append(course)
 
-    def find_room(self, course, building, ratio):
+    def find_room(self, course, building, free_seats):
         """Looks only in one building and gives back the smallest free room that fits.
         If no room is good, it gives back None."""
         best_room = None
         for room in self.rooms:
-            if room.building == building and room.fits(course, ratio) and room.is_free(course):
+            if room.building == building and room.fits(course, free_seats) and room.is_free(course):
                 if best_room == None or room.capacity < best_room.capacity:
                     best_room = room
         return best_room
@@ -161,10 +164,10 @@ class RoomAllocator(object):
             order.append(biggest)
         return order
 
-    def assign_rooms(self, ratio=1.0):
+    def assign_rooms(self, free_seats=0):
         """Gives every course a room. I start with the biggest courses,
         so they still find a big room."""
-        self.ratio = ratio
+        self.free_seats = free_seats
         for room in self.rooms:
             room.clear_bookings()
 
@@ -172,11 +175,11 @@ class RoomAllocator(object):
             course.room = None
             course.status = "unassigned"
 
-            room = self.find_room(course, course.faculty, ratio)
+            room = self.find_room(course, course.faculty, free_seats)
             if room != None:
                 course.status = "own building"
             else:
-                room = self.find_room(course, "Central", ratio)
+                room = self.find_room(course, "Central", free_seats)
                 if room != None:
                     course.status = "to Central"
 
@@ -193,7 +196,7 @@ class RoomAllocator(object):
         seats_of = {}
         for room in self.rooms:
             building_of[room.name] = room.building
-            seats_of[room.name] = room.usable_seats(self.ratio)
+            seats_of[room.name] = room.usable_seats(self.free_seats)
         buildings = []
         rooms = []
         seats = []
@@ -230,51 +233,67 @@ class RoomAllocator(object):
         own = len(table[table["status"] == "own building"])
         central = len(table[table["status"] == "to Central"])
         unassigned = len(table[table["status"] == "unassigned"])
-        return (str(len(table)) + " courses, " + str(own) + " in their own building, " +
+        return (str(len(table)) + " courses: " + str(own) + " in their own building, " +
                 str(central) + " moved to Central, " + str(unassigned) + " without a room")
 
     def occupancy(self, building, day):
-        """Looks at the rooms of one building and the hours of one day.
-        For every room and hour it calculates how many percent of the usable seats are taken.
-        It gives back the room names, the hours and a numpy array with the percents."""
-        students = {}
+        """Looks at the rooms of one building and the hours of one day, like a timetable:
+        one row for every hour and one column for every room.
+        For every hour and room it saves how many students are there and
+        how many percent of the usable seats are taken, for the color.
+        It gives back the room names, the hours, the students and a numpy array with the percents."""
+        students_of = {}
         for course in self.courses:
-            students[course.name] = course.students
-        hours = list(range(8, 18))
+            students_of[course.name] = course.students
+        rooms = []
         room_names = []
-        rows = []
         for room in self.rooms:
             if room.building == building:
-                row = []
-                for hour in hours:
-                    percent = np.nan
-                    if (day, hour) in room.bookings:
-                        course_name = room.bookings[(day, hour)]
-                        percent = 100 * students[course_name] / room.usable_seats(self.ratio)
-                    row.append(percent)
-                room_names.append(room.name)
-                rows.append(row)
+                rooms.append(room)
+                room_names.append(room.name + "\n" + str(room.usable_seats(self.free_seats)) + " seats")
         hour_names = []
-        for hour in hours:
-            hour_names.append(str(hour) + ":00")
-        return room_names, hour_names, np.array(rows)
+        students = []
+        rows = []
+        for hour in range(8, 18):
+            hour_names.append(str(hour))
+            student_row = []
+            row = []
+            for room in rooms:
+                number = 0
+                percent = np.nan
+                if (day, hour) in room.bookings:
+                    number = students_of[room.bookings[(day, hour)]]
+                    percent = 100 * number / room.usable_seats(self.free_seats)
+                student_row.append(number)
+                row.append(percent)
+            students.append(student_row)
+            rows.append(row)
+        return room_names, hour_names, students, np.array(rows)
 
     def plot_heatmap(self, building, day):
-        """Draws the occupancy as a heatmap with seaborn, like in the pandas notebook.
-        The number in a box is how many percent of the usable seats are taken.
-        Red means the room is almost full, yellow means there are still many free seats
-        and white means nobody is there."""
-        room_names, hour_names, percents = self.occupancy(building, day)
-        plt.figure(figsize=(8, 0.5 * len(room_names) + 2))
-        ax = sns.heatmap(percents, vmin=0, vmax=100, annot=True, fmt=".0f", linewidths=.5,
-                         cmap="YlOrRd")
-        ax.xaxis.set(ticks=np.arange(len(hour_names)) + 0.5, ticklabels=hour_names)
-        ax.yaxis.set(ticks=np.arange(len(room_names)) + 0.5, ticklabels=room_names)
-        plt.title(building + " on " + self.day_names[day] + "\n" +
-                  "Number in each box = % of the usable seats taken\n" +
-                  "(usable seats = " + str(int(self.ratio * 100)) + " % of all seats)", fontsize=13)
-        plt.xlabel("Hour")
-        plt.ylabel("Room")
+        """Draws the timetable of one building and one day as a heatmap with seaborn,
+        like in the pandas notebook. The number in a box is how many students are in the room.
+        The color shows how full the room is: yellow means many free seats, red means full
+        and white means nobody is there. The title also says how many courses got a room."""
+        room_names, hour_names, students, percents = self.occupancy(building, day)
+        table = self.schedule(building, day)
+        plt.figure(figsize=(8, 5.2))
+        ax = sns.heatmap(percents, vmin=0, vmax=100, linewidths=.5, cmap="YlOrRd")
+        for i in range(len(hour_names)):
+            for j in range(len(room_names)):
+                if students[i][j] > 0:
+                    text = str(students[i][j])
+                    color = "black"
+                    if percents[i, j] > 60:
+                        color = "white"
+                    ax.text(j + 0.5 - 0.06 * len(text), i + 0.65, text, color=color)
+        ax.xaxis.set(ticks=np.arange(len(room_names)) + 0.5, ticklabels=room_names)
+        ax.yaxis.set(ticks=np.arange(len(hour_names)) + 0.5, ticklabels=hour_names)
+        plt.title(building + " on " + self.day_names[day] + ": " + self.seat_rules[self.free_seats] + "\n" +
+                  self.summary(table) + "\n" +
+                  "Number in a box = students in the room, color = how full the room is", fontsize=13)
+        plt.xlabel("Room")
+        plt.ylabel("Hour (8 = from 8:00 to 9:00)")
         plt.show()
 
     def export_csv(self, file_name="room_plan.csv"):
