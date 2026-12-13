@@ -98,16 +98,21 @@ class RoomAllocator(object):
     """Reads the rooms and the courses and gives every course the best free room."""
 
     def __init__(self, rooms_file, courses_file):
-        self.rooms = []
-        self.courses = []
         self.holidays = {}
         self.ratio = 1.0
+        self.load_files(rooms_file, courses_file)
+
+    def load_files(self, rooms_file, courses_file):
+        """Reads both CSV files. In the app I call it again when someone uploads new files,
+        so first I empty the old rooms and courses."""
+        self.rooms = []
+        self.courses = []
         self.load_rooms(rooms_file)
         self.load_courses(courses_file)
 
     def load_rooms(self, rooms_file):
         """Reads the rooms CSV file and makes one Room for every row."""
-        table = pd.read_csv(rooms_file)
+        table = pd.read_csv(rooms_file, delimiter=",")
         for i in range(len(table)):
             row = table.iloc[i]
             room = Room(row["room"], row["building"], int(row["capacity"]), row["room_type"])
@@ -115,7 +120,7 @@ class RoomAllocator(object):
 
     def load_courses(self, courses_file):
         """Reads the courses CSV file and makes one Course for every row."""
-        table = pd.read_csv(courses_file)
+        table = pd.read_csv(courses_file, delimiter=",")
         for i in range(len(table)):
             row = table.iloc[i]
             course = Course(row["course"], row["faculty"], int(row["students"]), row["room_type"],
