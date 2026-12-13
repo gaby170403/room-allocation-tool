@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import requests
+import seaborn as sns
 
 
 class Room(object):
@@ -89,24 +90,32 @@ class Course(object):
               self.day, self.start, "|", self.duration, "h |", self.room_type)
 
 
-def get_students(course):
-    """Small helper for sorted(): it gives back the number of students of a course."""
-    return course.students
+def weekday(date):
+    """Gives back the day of the week of a date like "2027-03-15", for example "Mon".
+    I use Zeller's formula, it only needs the day, the month and the year.
+    In this formula January and February count as month 13 and 14 of the year before."""
+    year = int(date[0:4])
+    month = int(date[5:7])
+    day = int(date[8:10])
+    if month < 3:
+        month = month + 12
+        year = year - 1
+    k = year % 100
+    j = year // 100
+    h = (day + 13 * (month + 1) // 5 + k + k // 4 + j // 4 + 5 * j) % 7
+    names = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+    return names[h]
 
 
 class RoomAllocator(object):
     """Reads the rooms and the courses and gives every course the best free room."""
 
     def __init__(self, rooms_file, courses_file):
-        self.holidays = {}
-        self.ratio = 1.0
-        self.load_files(rooms_file, courses_file)
-
-    def load_files(self, rooms_file, courses_file):
-        """Reads both CSV files. In the app I call it again when someone uploads new files,
-        so first I empty the old rooms and courses."""
         self.rooms = []
         self.courses = []
+        self.holidays = {}
+        self.ratio = 1.0
+        self.courses_file = courses_file
         self.load_rooms(rooms_file)
         self.load_courses(courses_file)
 
@@ -133,9 +142,22 @@ class RoomAllocator(object):
         best_room = None
         for room in self.rooms:
             if room.building == building and room.fits(course, ratio) and room.is_free(course):
-                if best_room is None or room.capacity < best_room.capacity:
+                if best_room == None or room.capacity < best_room.capacity:
                     best_room = room
         return best_room
+
+    def biggest_first(self):
+        """Gives back the courses in a new list, from the biggest to the smallest.
+        Every round I look for the biggest course that is not in the new list yet."""
+        order = []
+        while len(order) < len(self.courses):
+            biggest = None
+            for course in self.courses:
+                if course not in order:
+                    if biggest == None or course.students > biggest.students:
+                        biggest = course
+            order.append(biggest)
+        return order
 
     def assign_rooms(self, ratio=1.0):
         """Gives every course a room. I start with the biggest courses,
@@ -144,47 +166,56 @@ class RoomAllocator(object):
         for room in self.rooms:
             room.clear_bookings()
 
-        for course in sorted(self.courses, key=get_students, reverse=True):
+        for course in self.biggest_first():
             course.room = None
             course.status = "unassigned"
 
             room = self.find_room(course, course.faculty, ratio)
-            if room is not None:
+            if room != None:
                 course.status = "own building"
             else:
                 room = self.find_room(course, "Central", ratio)
-                if room is not None:
+                if room != None:
                     course.status = "to Central"
 
-            if room is not None:
+            if room != None:
                 room.book(course)
                 course.room = room.name
 
     def results(self):
-        """Puts the result of every course in a pandas table."""
+        """Reads the courses file again and adds three new columns to the table:
+        the building, the room and the status of every course.
+        The rows have the same order as self.courses, because both come from the same file."""
+        table = pd.read_csv(self.courses_file, delimiter=",")
         building_of = {}
         for room in self.rooms:
             building_of[room.name] = room.building
-        rows = []
+        buildings = []
+        rooms = []
+        statuses = []
         for course in self.courses:
-            room_name = "-"
-            building = "-"
-            if course.room is not None:
-                room_name = course.room
-                building = building_of[course.room]
-            rows.append([course.name, course.faculty, course.students, course.day,
-                         course.start, course.duration, building, room_name, course.status])
-        columns = ["course", "faculty", "students", "day", "start", "duration", "building",
-                   "room", "status"]
-        return pd.DataFrame(rows, columns=columns)
+            if course.room == None:
+                buildings.append("-")
+                rooms.append("-")
+            else:
+                buildings.append(building_of[course.room])
+                rooms.append(course.room)
+            statuses.append(course.status)
+        table["building"] = buildings
+        table["room"] = rooms
+        table["status"] = statuses
+        return table
 
     def schedule(self, building, day):
         """Gives back only the courses of one day that belong to this building:
         its own courses and the courses that got a room there."""
         table = self.results()
-        same_day = table["day"] == day
-        same_building = (table["faculty"] == building) | (table["building"] == building)
-        return table[same_day & same_building]
+        keep = []
+        for i in range(len(table)):
+            row = table.iloc[i]
+            if row["day"] == day and (row["faculty"] == building or row["building"] == building):
+                keep.append(i)
+        return table.iloc[keep]
 
     def summary(self, table):
         """Counts the courses of a results table and writes one short line about them."""
@@ -195,8 +226,9 @@ class RoomAllocator(object):
                 str(central) + " moved to Central, " + str(unassigned) + " unassigned")
 
     def occupancy(self, building, day):
-        """Makes a table with the rooms of one building and the hours of one day.
-        Every cell says how many percent of the usable seats are taken."""
+        """Looks at the rooms of one building and the hours of one day.
+        For every room and hour it calculates how many percent of the usable seats are taken.
+        It gives back the room names, the hours and a numpy array with the percents."""
         students = {}
         for course in self.courses:
             students[course.name] = course.students
@@ -214,34 +246,35 @@ class RoomAllocator(object):
                     row.append(percent)
                 room_names.append(room.name)
                 rows.append(row)
-        columns = []
+        hour_names = []
         for hour in hours:
-            columns.append(str(hour) + ":00")
-        return pd.DataFrame(rows, index=room_names, columns=columns)
+            hour_names.append(str(hour) + ":00")
+        return room_names, hour_names, np.array(rows)
 
     def plot_heatmap(self, building, day):
-        """Draws the occupancy table as a heatmap. Red means the room is almost full,
-        yellow means there are still many free seats and white means nobody is there."""
-        table = self.occupancy(building, day)
-        plt.figure(figsize=(9, 0.6 * len(table) + 1.5))
-        plt.imshow(table, cmap="YlOrRd", vmin=0, vmax=100, aspect="auto")
-        plt.colorbar(label="% of usable seats in use")
-        plt.xticks(range(len(table.columns)), table.columns)
-        plt.yticks(range(len(table.index)), table.index)
-        for i in range(len(table.index)):
-            for j in range(len(table.columns)):
-                value = table.iloc[i, j]
-                if not np.isnan(value):
-                    color = "black"
-                    if value > 60:
-                        color = "white"
-                    plt.text(j, i, str(int(value)) + "%", ha="center", va="center", color=color)
-        plt.title("Occupancy of " + building + " on " + day)
+        """Draws the occupancy as a heatmap with seaborn, like in the pandas notebook.
+        Red means the room is almost full, yellow means there are still many free seats
+        and white means nobody is there."""
+        room_names, hour_names, percents = self.occupancy(building, day)
+        plt.figure(figsize=(9, 0.6 * len(room_names) + 1.5))
+        ax = sns.heatmap(percents, vmin=0, vmax=100, annot=True, fmt=".0f", linewidths=.5,
+                         cmap="YlOrRd")
+        ax.xaxis.set(ticks=np.arange(len(hour_names)) + 0.5, ticklabels=hour_names)
+        ax.yaxis.set(ticks=np.arange(len(room_names)) + 0.5, ticklabels=room_names)
+        plt.title("Occupancy of " + building + " on " + day + " (% of usable seats in use)")
         plt.show()
 
     def export_csv(self, file_name="room_plan.csv"):
-        """Saves the room plan of all courses in a new CSV file."""
-        self.results().to_csv(file_name, index=False)
+        """Saves the room plan of all courses in a new CSV file, one line for every course."""
+        table = self.results()
+        f = open(file_name, "w")
+        f.write("course,faculty,students,room_type,day,start,duration,building,room,status\n")
+        for i in range(len(table)):
+            values = []
+            for value in table.iloc[i]:
+                values.append(str(value))
+            f.write(",".join(values) + "\n")
+        f.close()
         print("Room plan saved in", file_name)
 
     def load_holidays(self, country, start, end):
@@ -250,38 +283,36 @@ class RoomAllocator(object):
         If there is no internet, the tool still works, just without holidays."""
         self.holidays = {}
         country = country.upper()
-        first_year = pd.to_datetime(start).year
-        last_year = pd.to_datetime(end).year
+        first_year = int(start[0:4])
+        last_year = int(end[0:4])
         try:
             for year in range(first_year, last_year + 1):
                 url = "https://date.nager.at/api/v3/PublicHolidays/" + str(year) + "/" + country
-                answer = requests.get(url, timeout=10)
+                answer = requests.get(url)
                 data = json.loads(answer.text)
                 for holiday in data:
                     if holiday["global"]:
                         self.holidays[holiday["date"]] = holiday["name"]
             print("Holidays loaded for", country + ":", len(self.holidays))
-        except Exception:
+        except:
             self.holidays = {}
             print("I could not load the holidays for", country + ".")
             print("Maybe there is no internet or the country code is wrong.")
 
     def holiday_warnings(self, start, end):
-        """Goes through every day of the semester and counts the classes of each course.
-        If a class falls on a holiday, the course loses it and I write a warning."""
+        """Looks at every holiday inside the semester. If it falls on the day of a course,
+        the course loses that class and I write a warning.
+        The dates are text like "2027-04-05", so I can compare them like words."""
         warnings = []
-        days = pd.date_range(start, end)
         for course in self.courses:
-            classes = 0
             lost = []
-            for day in days:
-                if day.day_name()[:3] == course.day:
-                    classes = classes + 1
-                    date_text = str(day.date())
-                    if date_text in self.holidays:
-                        short_date = date_text[8:10] + "." + date_text[5:7]
-                        lost.append(self.holidays[date_text] + " " + short_date)
-            if len(lost) > 0:
-                warnings.append(course.name + " loses " + str(len(lost)) + " of " + str(classes) +
-                                " classes: " + ", ".join(lost))
+            for date in self.holidays:
+                if date >= start and date <= end and weekday(date) == course.day:
+                    short_date = date[8:10] + "." + date[5:7]
+                    lost.append(self.holidays[date] + " " + short_date)
+            if len(lost) == 1:
+                warnings.append(course.name + " loses 1 class: " + lost[0])
+            if len(lost) > 1:
+                warnings.append(course.name + " loses " + str(len(lost)) + " classes: " +
+                                ", ".join(lost))
         return warnings
