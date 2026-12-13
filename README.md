@@ -19,7 +19,7 @@ Each faculty has already decided the day, the start time and the length of its c
 My program does not change this. It only chooses the room for each course:
 
 - The room must be the right type (lecture, seminar or lab) and have enough seats.
-- The room must be free for the whole course. A course can last 1, 2 or 3 hours.
+- The room must be free for the whole course, based on the course duration.
 - First it looks in the course's own faculty building. If there is no free room there,
   it looks in the Central building.
 - If more than one room fits, it takes the smallest one. This way the big rooms stay
@@ -34,7 +34,6 @@ course loses classes because of a holiday. At the end I can save the room plan a
 The program focuses on one job: finding a good room for every course.
 
 - Every course keeps its own day and start time. The program only works with the rooms.
-- Courses start on the hour (08:00, 09:00, ...) and can last 1, 2 or 3 hours.
 - For each room it looks at the room type, the number of seats and the free hours.
 
 ## Files
