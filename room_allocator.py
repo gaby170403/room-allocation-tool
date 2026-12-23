@@ -1,9 +1,9 @@
 """
-Room allocation tool, my final project for Py4Sci.
+My final project for Py4Sci: a small tool that gives every course of the timetable a free room.
 
-Here I wrote the classes of my project. A Room is one room of the university,
-a Course is one course of the timetable and the RoomAllocator gives every
-course a room.
+There are three classes. A Room is one room of the university, a Course is one course of the
+timetable and the RoomAllocator does the actual work. The notebook app.ipynb only uses these classes
+to show the results.
 """
 import json
 
@@ -15,7 +15,8 @@ import seaborn as sns
 
 
 class Room(object):
-    """One room of the university. It knows its seats and when it is already booked."""
+    """One room of the university. In bookings I save when the room is taken:
+    the key is (day, hour), for example ("Mon", 8), and the value is the name of the course."""
 
     def __init__(self, name, building, capacity, room_type):
         self.name = name
@@ -25,14 +26,14 @@ class Room(object):
         self.bookings = {}
 
     def usable_seats(self, free_seats):
-        """Returns how many seats I can really use.
-        free_seats is how many seats stay free between two students. With 0 every seat counts,
-        with 1 only every second seat (exam week) and with 2 only every third seat."""
+        """How many seats I can really use. free_seats is how many seats stay empty between two
+        students: with 0 every seat counts, with 1 only every second seat (exam week) and with 2
+        every third seat. I use // because half a seat makes no sense."""
         return self.capacity // (free_seats + 1)
 
     def fits(self, course, free_seats):
-        """Checks if the room is good for the course.
-        The room type has to be the same and there have to be enough seats."""
+        """True if the room has the right type and enough usable seats for the course. It doesn't
+        check the time, that's what is_free does."""
         if self.room_type != course.room_type:
             return False
         if self.usable_seats(free_seats) < course.students:
@@ -40,20 +41,22 @@ class Room(object):
         return True
 
     def is_free(self, course):
-        """Checks if the room is free for the whole course.
-        If only one of the hours is taken, the room is not free."""
+        """True if the room is free in every hour of the course. If even one hour is already booked,
+        I can't use the room."""
         for hour in course.hours():
             if (course.day, hour) in self.bookings:
                 return False
         return True
 
     def book(self, course):
-        """Books the room for the course, hour by hour."""
+        """Books the room for every hour of the course. I only save the course name, that is enough
+        to find the students later."""
         for hour in course.hours():
             self.bookings[(course.day, hour)] = course.name
 
     def clear_bookings(self):
-        """Empties the room again, so I can run the allocation one more time."""
+        """Deletes all the bookings. I need this because the allocation runs again every time a
+        slider moves."""
         self.bookings = {}
 
     def show(self):
@@ -62,8 +65,8 @@ class Room(object):
 
 
 class Course(object):
-    """One course of the timetable.
-    The faculty already decided the day, the start time and how long it is."""
+    """One course of the timetable. The day, the start time and the duration are already fixed by
+    the faculty, my tool only looks for a room. room and status change later in assign_rooms."""
 
     def __init__(self, name, faculty, students, room_type, day, start, duration):
         self.name = name
@@ -77,8 +80,9 @@ class Course(object):
         self.status = "unassigned"
 
     def hours(self):
-        """Turns the start time and the duration into a list of hours.
-        For example "08:00" with 2 hours gives [8, 9]."""
+        """Turns the start time and the duration into a list of hours,
+        for example "08:00" and 2 hours give [8, 9].
+        Courses always start at a full hour, so I only need the part before the ":"."""
         first_hour = int(self.start.split(":")[0])
         hours = []
         for hour in range(first_hour, first_hour + self.duration):
@@ -92,9 +96,10 @@ class Course(object):
 
 
 def weekday(date):
-    """Gives back the day of the week of a date like "2027-03-15", for example "Mon".
-    I use Zeller's formula, it only needs the day, the month and the year.
-    In this formula January and February count as month 13 and 14 of the year before."""
+    """Returns the weekday of a date like "2027-03-15" as short text, for example "Mon". I use
+    Zeller's formula, so I don't need any date library, only integer division and modulo. The
+    formula counts January and February as month 13 and 14 of the year before, and h = 0 means
+    Saturday, that's why the list starts with "Sat"."""
     year = int(date[0:4])
     month = int(date[5:7])
     day = int(date[8:10])
@@ -109,7 +114,8 @@ def weekday(date):
 
 
 class RoomAllocator(object):
-    """Reads the rooms and the courses and gives every course the best free room."""
+    """The main class. It keeps the lists of rooms and courses and the holidays, and it does the
+    room allocation."""
 
     def __init__(self, rooms_file, courses_file):
         self.rooms = []
@@ -125,7 +131,8 @@ class RoomAllocator(object):
         self.load_courses(courses_file)
 
     def load_rooms(self, rooms_file):
-        """Reads the rooms CSV file and makes one Room for every row."""
+        """Reads the rooms CSV with pandas and makes one Room for every row. I use int() for the
+        capacity because pandas gives back its own number type."""
         table = pd.read_csv(rooms_file, delimiter=",")
         for i in range(len(table)):
             row = table.iloc[i]
@@ -133,7 +140,7 @@ class RoomAllocator(object):
             self.rooms.append(room)
 
     def load_courses(self, courses_file):
-        """Reads the courses CSV file and makes one Course for every row."""
+        """Same as load_rooms, but for the courses: one Course for every row of the file."""
         table = pd.read_csv(courses_file, delimiter=",")
         for i in range(len(table)):
             row = table.iloc[i]
@@ -142,8 +149,9 @@ class RoomAllocator(object):
             self.courses.append(course)
 
     def find_room(self, course, building, free_seats):
-        """Looks only in one building for the smallest free room that fits.
-        It gives back a list with the best room inside, or an empty list if no room is good."""
+        """Looks for the smallest free room in one building that fits the course. I take the
+        smallest one on purpose, so the big rooms stay free for big courses. It returns a list: with
+        one room inside, or empty if nothing fits, so I only have to check len(found)."""
         found = []
         for room in self.rooms:
             if room.building == building and room.fits(course, free_seats) and room.is_free(course):
@@ -152,9 +160,10 @@ class RoomAllocator(object):
         return found
 
     def biggest_first(self):
-        """Gives back the courses in a new list, from the biggest to the smallest.
-        Every round I look for the biggest course that is not in the new list yet.
-        Every course has at least one student, so most can start at 0."""
+        """Returns the courses sorted from the most students to the fewest. It works like selection
+        sort: every round I look for the biggest course that is not in order yet and add it at the
+        end. most starts at 0, that's fine because every course has at least one student. It's not
+        the fastest way to sort, but for about 240 courses it takes only a few milliseconds."""
         order = []
         while len(order) < len(self.courses):
             most = 0
@@ -166,8 +175,10 @@ class RoomAllocator(object):
         return order
 
     def assign_rooms(self, free_seats=0):
-        """Gives every course a room. I start with the biggest courses,
-        so they still find a big room."""
+        """The main part of the tool. It's a greedy approach: the biggest courses go first, because
+        they are the hardest to place. Every course first tries a room in its own building, then in
+        Central, and if nothing is free it stays unassigned. It doesn't always find the perfect
+        plan, but it's simple and fast. free_seats is 0 if nothing is given, a normal week."""
         self.free_seats = free_seats
         for room in self.rooms:
             room.clear_bookings()
@@ -189,9 +200,10 @@ class RoomAllocator(object):
                 course.room = found[0].name
 
     def results(self):
-        """Reads the courses file again and adds four new columns to the table:
-        the building, the room, the usable seats of that room and the status of every course.
-        The rows have the same order as self.courses, because both come from the same file."""
+        """Builds the table with the results. I read courses.csv again and add four columns:
+        building, room, usable seats and status. This only works because the rows are in the same
+        order as self.courses (both come from the same file), so courses.csv shouldn't change while
+        the app is open."""
         table = pd.read_csv(self.courses_file, delimiter=",")
         building_of = {}
         seats_of = {}
@@ -219,8 +231,9 @@ class RoomAllocator(object):
         return table
 
     def schedule(self, building, day):
-        """Gives back only the courses of one day that belong to this building:
-        its own courses and the courses that got a room there."""
+        """Returns the rows of one day for one building: the courses of that faculty and the
+        courses that got a room in that building. For Central these are the courses that were moved
+        there."""
         table = self.results()
         keep = []
         for i in range(len(table)):
@@ -230,7 +243,8 @@ class RoomAllocator(object):
         return table.iloc[keep]
 
     def summary(self, table):
-        """Counts the courses of a results table and writes one short line about them."""
+        """Counts how many courses of the table are in their own building, in Central or without a
+        room, and puts it in one short line for the heatmap title and the printout."""
         own = len(table[table["status"] == "own building"])
         central = len(table[table["status"] == "to Central"])
         unassigned = len(table[table["status"] == "unassigned"])
@@ -238,11 +252,10 @@ class RoomAllocator(object):
                 str(central) + " moved to Central, " + str(unassigned) + " without a room")
 
     def occupancy(self, building, day):
-        """Looks at the rooms of one building and the hours of one day, like a timetable:
-        one row for every hour and one column for every room.
-        For every hour and room it saves how many students are there and
-        how many percent of the usable seats are taken, for the color.
-        It gives back the room names, the hours, the students and a numpy array with the percents."""
+        """Prepares the data for the heatmap, like a timetable: one row for every hour from 8 to 17
+        and one column for every room of the building. For each box I save the number of students
+        and the percent of usable seats that is taken. Empty boxes get np.nan, so seaborn leaves
+        them white. It returns four things: room names, hour names, students and percents."""
         students_of = {}
         for course in self.courses:
             students_of[course.name] = course.students
@@ -272,10 +285,10 @@ class RoomAllocator(object):
         return room_names, hour_names, np.array(students), np.array(rows)
 
     def plot_heatmap(self, building, day):
-        """Draws the timetable of one building and one day as a heatmap with seaborn,
-        like in the pandas notebook. The number in a box is how many students are in the room.
-        The color shows how full the room is: yellow means many free seats, red means full
-        and white means nobody is there. The title also says how many courses got a room."""
+        """Draws the timetable of one building and one day as a seaborn heatmap. The color is how
+        full the room is (yellow = lots of free seats, dark red = full) and the number in a box is
+        how many students are there. On dark boxes I write the number in white, otherwise you can't
+        read it. The title also shows the summary of that day."""
         room_names, hour_names, students, percents = self.occupancy(building, day)
         table = self.schedule(building, day)
         fig, ax = plt.subplots(figsize=(8, 5.2))
@@ -298,7 +311,8 @@ class RoomAllocator(object):
         plt.show()
 
     def export_csv(self, file_name="room_plan.csv"):
-        """Saves the room plan of all courses in a new CSV file, one line for every course."""
+        """Writes the room plan of all courses into a CSV file, one line per course. I write it by
+        hand with open and write. That's fine here because none of the values has a comma inside."""
         table = self.results()
         columns = ["course", "faculty", "students", "room_type", "day", "start", "duration",
                    "building", "room", "usable_seats", "status"]
@@ -314,9 +328,10 @@ class RoomAllocator(object):
         print("The room plan of all courses was saved in", file_name)
 
     def load_holidays(self, country, start, end):
-        """Gets the public holidays of a country from the Nager.Date API.
-        I only keep the holidays of the whole country, not the regional ones.
-        If there is no internet, the tool still works, just without holidays."""
+        """Gets the public holidays from the Nager.Date API, for every year of the semester (a
+        winter semester has two). I only keep the holidays of the whole country ("global"), not the
+        regional ones. If the request fails, for example without internet, holidays stays empty and
+        the rest of the tool still works."""
         self.holidays = {}
         country = country.upper()
         first_year = int(start[0:4])
@@ -336,9 +351,9 @@ class RoomAllocator(object):
             print("Maybe there is no internet or the country code is wrong.")
 
     def holidays_on(self, day, start, end):
-        """Gives back the holidays inside the semester that fall on this day of the week,
-        for example all the holidays on a Monday. On these dates the classes of that day don't happen.
-        The dates are text like "2027-04-05", so I can compare them like words."""
+        """Returns the holidays inside the semester that fall on one weekday, for example all the
+        Mondays. On these dates all the courses of that day are cancelled. The dates are strings
+        like "2027-04-05", and because the year comes first I can compare them like normal text."""
         found = []
         for date in self.holidays.keys():
             if date >= start and date <= end and weekday(date) == day:
