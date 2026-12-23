@@ -4,8 +4,6 @@ My final project for the course Python for Scientists and Engineers (Py4Sci).
 
 By Gabriela Alfaro
 
-This project is still in progress.
-
 ## The problem
 
 At a university it is not easy to give the right room to each class. Sometimes a seminar
@@ -26,8 +24,13 @@ My program does not change this. It only chooses the room for each course:
   free for the big courses.
 - If no room fits, the course is marked as "unassigned".
 
-The program also gets the public holidays from an online API and shows a warning when a
-course loses classes because of a holiday. At the end I can save the room plan as a CSV file.
+In the app I choose a building, a day and how many seats stay free between two students:
+0 in a normal week, 1 or 2 for exams. The result is a heatmap that looks like a timetable,
+with the number of students in every room and hour.
+
+The program also gets the public holidays of Germany from an online API and shows a warning
+when a course loses classes because of a holiday. The app saves the room plan of all courses
+in a CSV file, `room_plan.csv`.
 
 ## Scope
 
