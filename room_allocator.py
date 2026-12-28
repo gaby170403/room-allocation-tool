@@ -305,7 +305,8 @@ class RoomAllocator(object):
         ax.yaxis.set(ticks=np.arange(len(hour_names)) + 0.5, ticklabels=hour_names)
         plt.title(building + " on " + self.day_names[day] + ": " + self.seat_rules[self.free_seats] + "\n" +
                   self.summary(table) + "\n" +
-                  "Number in a box = students in the room, color = how full the room is", fontsize=13)
+                  "Number in a box = students in the room, color = how full the room is (in %)",
+                  fontsize=13)
         plt.xlabel("Room")
         plt.ylabel("Hour (8 = from 8:00 to 9:00)")
         plt.show()
