@@ -63,3 +63,28 @@ voila app.ipynb
 It also runs online on Binder:
 
 [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/gaby170403/room-allocation-tool/main?urlpath=voila/render/app.ipynb)
+
+## Without the app
+
+The classes also work without the app, for example in a Python script in this folder:
+
+```python
+from room_allocator import RoomAllocator
+
+allocator = RoomAllocator("data/rooms.csv", "data/courses.csv")
+allocator.load_holidays("DE", "DE-BY", "2027-03-15", "2027-07-16")
+allocator.assign_rooms(1)
+print(allocator.summary(allocator.results()))
+allocator.plot_heatmap("Engineering", "Mon")
+allocator.export_csv()
+```
+
+This plans an exam week with one free seat between two students. It prints:
+
+```
+Public holidays loaded for DE-BY: 12
+242 courses: 76 in their own building, 51 moved to Central, 115 without a room
+The room plan of all courses was saved in room_plan.csv
+```
+
+and shows the heatmap of the Engineering building on Monday.
