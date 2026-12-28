@@ -328,11 +328,12 @@ class RoomAllocator(object):
         f.close()
         print("The room plan of all courses was saved in", file_name)
 
-    def load_holidays(self, country, start, end):
+    def load_holidays(self, country, region, start, end):
         """Gets the public holidays from the Nager.Date API, for every year of the semester (a
-        winter semester has two). I only keep the holidays of the whole country ("global"), not the
-        regional ones. If the request fails, for example without internet, holidays stays empty and
-        the rest of the tool still works."""
+        winter semester has two). I keep the holidays of the whole country ("global") and the
+        holidays of one region, for example "DE-BY" for Bavaria, where my university is. If the
+        request fails, for example without internet, holidays stays empty and the rest of the tool
+        still works."""
         self.holidays = {}
         country = country.upper()
         first_year = int(start[0:4])
@@ -343,9 +344,9 @@ class RoomAllocator(object):
                 answer = requests.get(url)
                 data = json.loads(answer.text)
                 for holiday in data:
-                    if holiday["global"]:
+                    if holiday["global"] or region in holiday["counties"]:
                         self.holidays[holiday["date"]] = holiday["name"]
-            print("Public holidays loaded for", country + ":", len(self.holidays))
+            print("Public holidays loaded for", region + ":", len(self.holidays))
         except:
             self.holidays = {}
             print("I could not load the holidays for", country + ".")

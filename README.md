@@ -28,9 +28,9 @@ In the app I choose a building, a day and how many seats stay free between two s
 0 in a normal week, 1 or 2 for exams. The result is a heatmap that looks like a timetable,
 with the number of students in every room and hour.
 
-The program also gets the public holidays of Germany from an online API and shows a warning
-when a course loses classes because of a holiday. The app saves the room plan of all courses
-in a CSV file, `room_plan.csv`.
+The program also gets the public holidays of Germany and Bavaria from an online API and shows
+a warning when a course loses classes because of a holiday. The app saves the room plan of all
+courses in a CSV file, `room_plan.csv`.
 
 ## Scope
 
